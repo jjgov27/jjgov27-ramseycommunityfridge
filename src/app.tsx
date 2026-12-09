@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LayoutDashboard, ArrowDownToLine, ArrowUpFromLine, Trash2, ListPlus, FileBarChart, Archive, Shield, RefreshCw, User, Package } from 'lucide-react';
-import { TabName, StorageLocation, InwardItem, OutwardEntry, WastageEntry, CustomItem, ArchivedRecord, Volunteer, Donor, CustomCategory, Delivery, normaliseDonorRecords, normaliseDonorList } from './types';
+import { TabName, StorageLocation, InwardItem, OutwardEntry, WastageEntry, CustomItem, ArchivedRecord, Volunteer, Donor, CustomCategory, Delivery, VisitorWeek, normaliseDonorRecords, normaliseDonorList } from './types';
 import {
   initDB, addInward, loadInwards, addOutward, loadOutwards, addWastage, loadWastage,
   deleteOutward, deleteWastage, deleteInward, loadCustomItems, addCustomItem, deleteCustomItem,
@@ -11,11 +11,13 @@ import {
   loadDonors, addDonor, deleteDonor, importDonors, moveInwardItem, quickTakeAllAvailable,
   updateInward, updateOutward, bulkAddInwards, updateCustomItemCategory,
   loadCustomCategories, addCustomCategory, deleteCustomCategory, importCustomCategories,
-  loadDeliveries, addDelivery, deleteDelivery
+  loadDeliveries, addDelivery, deleteDelivery,
+  loadVisitors, addVisitorWeek, updateVisitorWeek, deleteVisitorWeek
 } from './utils/db';
 import { Dashboard } from './components/Dashboard';
 import { InwardsTab } from './components/InwardsTab';
 import { DeliveriesTab } from './components/DeliveriesTab';
+import { VisitorsPanel } from './components/VisitorsPanel';
 import { OutwardsTab } from './components/OutwardsTab';
 import { WastageTab } from './components/WastageTab';
 import { ItemsTab } from './components/ItemsTab';
@@ -68,6 +70,7 @@ const App: React.FC = () => {
   const [donors, setDonors] = useState<Donor[]>([]);
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
+  const [visitors, setVisitors] = useState<VisitorWeek[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [archiveMsg, setArchiveMsg] = useState<string | null>(null);
@@ -93,6 +96,7 @@ const App: React.FC = () => {
     const dnrs = await loadDonors(); setDonors(dnrs);
     const cats = await loadCustomCategories(); setCustomCategories(cats);
     const dels = await loadDeliveries(); setDeliveries(dels);
+    try { setVisitors(await loadVisitors()); } catch (e) { console.warn('Visitors load failed', e); }
   }, []);
 
   // Targeted refresh functions — only reload the table(s) affected by an action
@@ -104,6 +108,7 @@ const App: React.FC = () => {
   const refreshDonors = useCallback(async () => { setDonors(await loadDonors()); }, []);
   const refreshArchive = useCallback(async () => { setArchive(await loadArchive()); }, []);
   const refreshDeliveries = useCallback(async () => { setDeliveries(await loadDeliveries()); }, []);
+  const refreshVisitors = useCallback(async () => { setVisitors(await loadVisitors()); }, []);
   const refreshCategories = useCallback(async () => { setCustomCategories(await loadCustomCategories()); }, []);
 
   useEffect(() => {
@@ -111,6 +116,7 @@ const App: React.FC = () => {
       setInwards(inv); setOutwards(out); setWastage(wst); setCustomItems(ci);
       setArchive(arch); setVolunteers(vols); setDonors(dnrs); setCustomCategories(cats); setDeliveries(dels);
       setLoading(false);
+      loadVisitors().then(setVisitors).catch(e => console.warn('Visitors load failed', e));
     });
   }, []);
 
@@ -216,6 +222,9 @@ const App: React.FC = () => {
   };
 
   const handleDeleteDelivery = async (id: number) => { await deleteDelivery(id); await refreshDeliveries(); };
+  const handleAddVisitorWeek = async (d: string, t: number, n: number, m: number, f: number, by: string, notes: string) => { await addVisitorWeek(d, t, n, m, f, by, notes); await refreshVisitors(); };
+  const handleUpdateVisitorWeek = async (id: number, d: string, t: number, n: number, m: number, f: number, by: string, notes: string) => { await updateVisitorWeek(id, d, t, n, m, f, by, notes); await refreshVisitors(); };
+  const handleDeleteVisitorWeek = async (id: number) => { await deleteVisitorWeek(id); await refreshVisitors(); };
 
   const handleMoveItem = async (id: string, newStorage: StorageLocation) => {
     await moveInwardItem(id, newStorage);
@@ -453,6 +462,12 @@ const App: React.FC = () => {
           />
         )}
         {tab === 'outwards' && (
+          <VisitorsPanel
+            visitors={visitors} volunteers={volunteers} activeVolunteer={activeVolunteer}
+            onAdd={handleAddVisitorWeek} onUpdate={handleUpdateVisitorWeek} onDelete={handleDeleteVisitorWeek}
+          />
+        )}
+        {tab === 'outwards' && (
           <OutwardsTab
             inwards={inwards} outwards={outwards}
             storage={storage} onStorageChange={setStorage}
@@ -529,6 +544,7 @@ const App: React.FC = () => {
             archive={rptArchive} customItems={customItems}
             donors={rptDonors} customCategories={customCategories}
             deliveries={rptDeliveries}
+            visitors={visitors}
           />
         )}
         {tab === 'history' && (

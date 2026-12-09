@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { FileBarChart, Download, Calendar, Filter, TrendingUp, AlertTriangle, PackagePlus, Users, ListPlus, Database, Layers, Search, Package } from 'lucide-react';
-import { WastageEntry, InwardItem, OutwardEntry, StorageLocation, CATEGORY_COLOURS, CustomItem, ArchivedRecord, Donor, CustomCategory, Delivery, getAllCategories, getCategoryHexColour } from '../types';
+import { WastageEntry, InwardItem, OutwardEntry, StorageLocation, CATEGORY_COLOURS, CustomItem, ArchivedRecord, Donor, CustomCategory, Delivery, VisitorWeek, getAllCategories, getCategoryHexColour } from '../types';
 
 interface Props {
   inwards: InwardItem[];
@@ -13,6 +13,7 @@ interface Props {
   donors: Donor[];
   customCategories: CustomCategory[];
   deliveries: Delivery[];
+  visitors?: VisitorWeek[];
 }
 
 const parseDateStr = (d: string): Date | null => {
@@ -34,14 +35,14 @@ const toISODate = (d: Date) => d.toISOString().split('T')[0];
 const kgToLbs = (kg: number) => (kg * 2.20462).toFixed(1);
 const isMeat = (category: string) => category === 'Meat';
 
-export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storage, onStorageChange, archive, customItems, donors, customCategories, deliveries }) => {
+export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storage, onStorageChange, archive, customItems, donors, customCategories, deliveries, visitors = [] }) => {
   const today = new Date();
   const thirtyDaysAgo = new Date(today);
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const [startDate, setStartDate] = useState(toISODate(thirtyDaysAgo));
   const [endDate, setEndDate] = useState(toISODate(today));
-  const [reportType, setReportType] = useState<'inwards' | 'wastage' | 'outwards' | 'all' | 'monthly' | 'custom' | 'stockcheck' | 'donor' | 'deliveries'>('inwards');
+  const [reportType, setReportType] = useState<'inwards' | 'wastage' | 'outwards' | 'all' | 'monthly' | 'custom' | 'stockcheck' | 'donor' | 'deliveries' | 'visitors'>('inwards');
   const [selectedDonor, setSelectedDonor] = useState('');
   const [itemSearch, setItemSearch] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -52,7 +53,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
   const [customMonths, setCustomMonths] = useState<string[]>([]);
   const [customSections, setCustomSections] = useState<Record<string, boolean>>({
     inwardsSummary: true, outwardsSummary: true, wastageSummary: true,
-    donorBreakdown: true, categoryBreakdown: true, volunteerActivity: true, pieCharts: true,
+    donorBreakdown: true, categoryBreakdown: true, volunteerActivity: true, visitorsSummary: true, pieCharts: true,
   });
 
   // Category filter state
@@ -64,6 +65,30 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
   const [groupByItem, setGroupByItem] = useState(false);
 
   const isFullReport = reportType === 'all' || reportType === 'custom' || reportType === 'donor';
+
+  // ===== Weekly visitors (date-range filtered) =====
+  const sumVisitors = (list: VisitorWeek[]) => ({
+    weeks: list.length,
+    total: list.reduce((s, v) => s + (v.total || 0), 0),
+    newV: list.reduce((s, v) => s + (v.new_visitors || 0), 0),
+    male: list.reduce((s, v) => s + (v.male || 0), 0),
+    female: list.reduce((s, v) => s + (v.female || 0), 0),
+  });
+  const visitorsInRange = useMemo(() => {
+    const st = startDate ? new Date(startDate) : null;
+    const en = endDate ? new Date(endDate) : null;
+    if (en) en.setHours(23, 59, 59);
+    const vs = st && !isNaN(st.getTime()) ? st : null;
+    const ve = en && !isNaN(en.getTime()) ? en : null;
+    return visitors.filter(v => {
+      const d = parseDateStr(v.week_date);
+      if (!d) return false;
+      if (vs && d < vs) return false;
+      if (ve && d > ve) return false;
+      return true;
+    }).sort((a, b) => (parseDateStr(a.week_date)?.getTime() || 0) - (parseDateStr(b.week_date)?.getTime() || 0));
+  }, [visitors, startDate, endDate]);
+  const visitorTotals = sumVisitors(visitorsInRange);
 
   // Reconstruct archived data
   const archivedInwards = useMemo(() => archive.map(a => ({
@@ -403,6 +428,11 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
       Object.entries(volCsvMap).forEach(([name, d]) => {
         csv += `"${name}",${d.inC},${d.inQ},${d.outC},${d.outQ},${d.wC},${d.wQ},${d.inC + d.outC + d.wC}\n`;
       });
+
+      // Weekly visitors
+      csv += '\nWEEKLY VISITORS\nWeek Of,Total,New,Returning,Male,Female,Recorded By,Notes\n';
+      visitorsInRange.forEach(v => { csv += `"${v.week_date}",${v.total},${v.new_visitors},${Math.max(0, v.total - v.new_visitors)},${v.male},${v.female},"${v.recorded_by || ''}","${(v.notes || '').replace(/"/g, '""')}"\n`; });
+      csv += `TOTALS (${visitorTotals.weeks} weeks),${visitorTotals.total},${visitorTotals.newV},${Math.max(0, visitorTotals.total - visitorTotals.newV)},${visitorTotals.male},${visitorTotals.female},,\n`;
     }
 
     const blob = new Blob([csv], { type: 'text/csv' });
@@ -417,7 +447,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
   return (
     <div className="space-y-3">
       {/* Storage toggle - hidden for Full Report */}
-      {!isFullReport && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'deliveries' && (
+      {!isFullReport && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'deliveries' && reportType !== 'visitors' && (
         <div className="flex items-center gap-2">
           <button className={`btn btn-xs ${storage === 'fridge' ? 'btn-success' : 'btn-ghost'}`} onClick={() => onStorageChange('fridge')}>🧊 Fridge</button>
           <button className={`btn btn-xs ${storage === 'freezer' ? 'btn-info' : 'btn-ghost'}`} onClick={() => onStorageChange('freezer')}>❄️ Freezer</button>
@@ -461,6 +491,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                 <option value="all">📊 Full Report (All)</option>
                 <option value="donor">🏢 Donor Report</option>
                 <option value="deliveries">📦 Deliveries</option>
+                <option value="visitors">👥 Visitors</option>
                 <option value="monthly">🥧 Monthly Pie Charts</option>
                 <option value="custom">📋 Custom Report Builder</option>
                 <option value="stockcheck">📋 Stock Check</option>
@@ -493,7 +524,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'donor' && reportType !== 'deliveries' && (
+            {reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'donor' && reportType !== 'deliveries' && reportType !== 'visitors' && (
               <button className="btn btn-xs btn-primary gap-1" onClick={downloadCSV}>
                 <Download size={12} /> Download CSV
               </button>
@@ -503,7 +534,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                 <Layers size={12} /> {groupByItem ? '📊 Grouped' : '📋 Detailed'}
               </button>
             )}
-            {reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'deliveries' && (
+            {reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'deliveries' && reportType !== 'visitors' && (
               <button
                 className={`btn btn-xs gap-1 ${selectedCats.size > 0 ? 'btn-warning' : 'btn-ghost border-violet-300'}`}
                 onClick={() => setCatFilterOpen(!catFilterOpen)}
@@ -529,7 +560,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
           </div>
 
           {/* Category filter panel */}
-          {catFilterOpen && reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'deliveries' && (
+          {catFilterOpen && reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'deliveries' && reportType !== 'visitors' && (
             <div className="bg-white border border-violet-200 rounded-lg p-2 space-y-2">
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-semibold text-violet-700">Mode:</span>
@@ -1315,6 +1346,20 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
               </div>
             </div>
 
+            {/* Monthly visitors */}
+            {(() => {
+              const mv = visitors.filter(v => { const d = parseDateStr(v.week_date); return !!d && `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}` === selectedMonth; });
+              const t = sumVisitors(mv);
+              return (
+                <div className="card bg-teal-50 border border-teal-200 p-3">
+                  <p className="text-xs font-bold text-teal-700 mb-1">👥 Visitors — {monthLabel}</p>
+                  {t.weeks === 0 ? <p className="text-[11px] text-base-content/50">No visitor weeks recorded this month</p> : (
+                    <p className="text-sm text-teal-800"><b>{t.total}</b> visits over {t.weeks} week{t.weeks === 1 ? '' : 's'} · <b>{t.newV}</b> new · <b>{Math.max(0, t.total - t.newV)}</b> returning · <b>{t.male}</b> male · <b>{t.female}</b> female</p>
+                  )}
+                </div>
+              );
+            })()}
+
             {/* Pie Charts Only - downloadable section */}
             <div id="pie-charts-only">
               {/* Donor Pie Chart */}
@@ -1678,6 +1723,27 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
           </div>
         );
       })()}
+
+      {/* ===== FULL REPORT — Weekly visitors summary ===== */}
+      {reportType === 'all' && (
+        <div className="card bg-base-100 border border-teal-200 shadow-sm">
+          <div className="card-body p-3 space-y-2">
+            <p className="text-xs font-bold text-teal-700">👥 Weekly Visitors</p>
+            {visitorTotals.weeks === 0 ? (
+              <p className="text-xs text-base-content/40 text-center py-2">No visitor weeks recorded in this period</p>
+            ) : (
+              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 text-center">
+                <div><p className="text-lg font-bold text-teal-700">{visitorTotals.total}</p><p className="text-[10px] text-teal-600">Total visits</p></div>
+                <div><p className="text-lg font-bold text-teal-700">{visitorTotals.newV}</p><p className="text-[10px] text-teal-600">New</p></div>
+                <div><p className="text-lg font-bold text-teal-700">{Math.max(0, visitorTotals.total - visitorTotals.newV)}</p><p className="text-[10px] text-teal-600">Returning</p></div>
+                <div><p className="text-lg font-bold text-blue-700">{visitorTotals.male}</p><p className="text-[10px] text-blue-600">Male</p></div>
+                <div><p className="text-lg font-bold text-pink-700">{visitorTotals.female}</p><p className="text-[10px] text-pink-600">Female</p></div>
+                <div><p className="text-lg font-bold text-slate-700">{(visitorTotals.total / visitorTotals.weeks).toFixed(1)}</p><p className="text-[10px] text-slate-600">Avg / week ({visitorTotals.weeks} wks)</p></div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
 
       {/* ===== DONOR REPORT ===== */}
       {reportType === 'donor' && (() => {
@@ -2354,6 +2420,121 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
         );
       })()}
 
+      {/* ===== VISITORS REPORT ===== */}
+      {reportType === 'visitors' && (() => {
+        const esc = (x: any) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const csvQ = (x: any) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+        const list = visitorsInRange;
+        const t = visitorTotals;
+        const ret = (n: number, nw: number) => Math.max(0, n - nw);
+        const avg = t.weeks > 0 ? (t.total / t.weeks).toFixed(1) : '0';
+        const MONTHS = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+        const byMonth: Record<string, VisitorWeek[]> = {};
+        list.forEach(v => { const d = parseDateStr(v.week_date); if (!d) return; const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; (byMonth[k] = byMonth[k] || []).push(v); });
+        const months = Object.keys(byMonth).sort().map(k => { const [y, m] = k.split('-'); return { key: k, label: `${MONTHS[Number(m) - 1]} ${y}`, ...sumVisitors(byMonth[k]) }; });
+        const fmtRange = `${startDate ? startDate.split('-').reverse().join('/') : '…'} to ${endDate ? endDate.split('-').reverse().join('/') : '…'}`;
+
+        const downloadVisitorsCSV = () => {
+          let csv = `Weekly Visitors Report,${csvQ(fmtRange)}\n\nSUMMARY\nWeeks,Total Visits,New,Returning,Male,Female,Average per Week\n`;
+          csv += `${t.weeks},${t.total},${t.newV},${ret(t.total, t.newV)},${t.male},${t.female},${avg}\n`;
+          csv += `\nBY MONTH\nMonth,Weeks,Total,New,Returning,Male,Female,Average per Week\n`;
+          months.forEach(m => { csv += `${csvQ(m.label)},${m.weeks},${m.total},${m.newV},${ret(m.total, m.newV)},${m.male},${m.female},${(m.total / m.weeks).toFixed(1)}\n`; });
+          csv += `\nWEEKLY DETAIL\nWeek Of,Total,New,Returning,Male,Female,Recorded By,Notes\n`;
+          list.forEach(v => { csv += `${csvQ(v.week_date)},${v.total},${v.new_visitors},${ret(v.total, v.new_visitors)},${v.male},${v.female},${csvQ(v.recorded_by)},${csvQ(v.notes)}\n`; });
+          csv += `TOTALS,${t.total},${t.newV},${ret(t.total, t.newV)},${t.male},${t.female},,\n`;
+          const blob = new Blob([csv], { type: 'text/csv' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = `visitors-report-${startDate}-to-${endDate}.csv`; a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const downloadVisitorsHTML = () => {
+          const th = 'style="border:1px solid #cbd5e1;padding:5px 8px;background:#ccfbf1;text-align:center;font-size:11px;"';
+          const td = 'style="border:1px solid #e2e8f0;padding:4px 8px;text-align:center;font-size:11px;"';
+          const tdl = 'style="border:1px solid #e2e8f0;padding:4px 8px;text-align:left;font-size:11px;"';
+          const tf = 'style="border:1px solid #cbd5e1;padding:5px 8px;text-align:center;font-size:11px;font-weight:bold;background:#f1f5f9;"';
+          const monthRows = months.map(m => `<tr><td ${tdl}>${esc(m.label)}</td><td ${td}>${m.weeks}</td><td ${td}><b>${m.total}</b></td><td ${td}>${m.newV}</td><td ${td}>${ret(m.total, m.newV)}</td><td ${td}>${m.male}</td><td ${td}>${m.female}</td><td ${td}>${(m.total / m.weeks).toFixed(1)}</td></tr>`).join('');
+          const weekRows = list.map(v => `<tr><td ${tdl}>${esc(v.week_date)}</td><td ${td}><b>${v.total}</b></td><td ${td}>${v.new_visitors}</td><td ${td}>${ret(v.total, v.new_visitors)}</td><td ${td}>${v.male}</td><td ${td}>${v.female}</td><td ${td}>${esc(v.recorded_by)}</td><td ${tdl}>${esc(v.notes)}</td></tr>`).join('');
+          const card = (n: any, l: string) => `<div style="display:inline-block;min-width:95px;text-align:center;padding:8px 12px;margin:4px;border:1px solid #99f6e4;border-radius:8px;background:#f0fdfa;"><div style="font-size:20px;font-weight:bold;color:#0f766e;">${n}</div><div style="font-size:10px;color:#0d9488;">${l}</div></div>`;
+          const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Weekly Visitors Report</title>
+            <style>@page{size:A4 portrait;margin:12mm}body{font-family:Arial,sans-serif;color:#1e293b;margin:0;padding:16px}table{width:100%;border-collapse:collapse;margin:6px 0 14px}h1{font-size:18px;color:#0f766e;margin:0 0 4px}h2{font-size:13px;color:#0f766e;margin:14px 0 4px}</style></head><body>
+            <h1>👥 Ramsey Community Fridge — Weekly Visitors Report</h1>
+            <p style="font-size:11px;color:#64748b;margin:0 0 8px;">Period: ${esc(fmtRange)} · Generated ${new Date().toLocaleDateString('en-GB')}</p>
+            <div>${card(t.total, 'Total visits')}${card(t.newV, 'New')}${card(ret(t.total, t.newV), 'Returning')}${card(t.male, 'Male')}${card(t.female, 'Female')}${card(avg, `Avg / week (${t.weeks} wks)`)}</div>
+            <h2>By Month</h2>
+            <table><thead><tr><th ${th}>Month</th><th ${th}>Weeks</th><th ${th}>Total</th><th ${th}>New</th><th ${th}>Returning</th><th ${th}>Male</th><th ${th}>Female</th><th ${th}>Avg / week</th></tr></thead>
+            <tbody>${monthRows || `<tr><td ${td} colspan="8">No data</td></tr>`}</tbody></table>
+            <h2>Week by Week</h2>
+            <table><thead><tr><th ${th}>Week Of</th><th ${th}>Total</th><th ${th}>New</th><th ${th}>Returning</th><th ${th}>Male</th><th ${th}>Female</th><th ${th}>Recorded By</th><th ${th}>Notes</th></tr></thead>
+            <tbody>${weekRows || `<tr><td ${td} colspan="8">No visitor weeks in this period</td></tr>`}</tbody>
+            <tfoot><tr><td ${tf}>TOTALS</td><td ${tf}>${t.total}</td><td ${tf}>${t.newV}</td><td ${tf}>${ret(t.total, t.newV)}</td><td ${tf}>${t.male}</td><td ${tf}>${t.female}</td><td ${tf}></td><td ${tf}></td></tr></tfoot></table>
+          </body></html>`;
+          const blob = new Blob([html], { type: 'text/html' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url; a.download = `Visitors-Report-${startDate}-to-${endDate}.html`; a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        return (
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <button className="btn btn-xs btn-primary gap-1" onClick={downloadVisitorsHTML}>🖨️ Print</button>
+              <button className="btn btn-xs btn-secondary gap-1" onClick={downloadVisitorsCSV}><Download size={12} /> CSV</button>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2">
+              {[
+                [t.total, 'Total visits', 'teal'], [t.newV, 'New', 'teal'], [ret(t.total, t.newV), 'Returning', 'teal'],
+                [t.male, 'Male', 'blue'], [t.female, 'Female', 'pink'], [avg, `Avg / week (${t.weeks} wks)`, 'slate'],
+              ].map(([n, l, c]) => (
+                <div key={String(l)} className={`card border ${({ teal: 'bg-teal-50 border-teal-200', blue: 'bg-blue-50 border-blue-200', pink: 'bg-pink-50 border-pink-200', slate: 'bg-slate-50 border-slate-200' } as Record<string, string>)[String(c)]}`}>
+                  <div className="card-body p-2 text-center">
+                    <p className={`text-xl font-bold ${({ teal: 'text-teal-700', blue: 'text-blue-700', pink: 'text-pink-700', slate: 'text-slate-700' } as Record<string, string>)[String(c)]}`}>{n}</p>
+                    <p className="text-[10px] text-base-content/60">{l}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <div className="card bg-base-100 border border-base-300 shadow-sm">
+              <div className="card-body p-3 space-y-2">
+                <p className="text-xs font-bold text-teal-700">📅 By Month</p>
+                {months.length === 0 ? <p className="text-xs text-base-content/40 text-center py-3">No visitor weeks in this period</p> : (
+                  <div className="overflow-x-auto">
+                    <table className="table table-xs w-full">
+                      <thead><tr className="text-[10px]"><th>Month</th><th className="text-center">Weeks</th><th className="text-center">Total</th><th className="text-center">New</th><th className="text-center">Returning</th><th className="text-center">Male</th><th className="text-center">Female</th><th className="text-center">Avg / week</th></tr></thead>
+                      <tbody>
+                        {months.map(m => (
+                          <tr key={m.key} className="text-[11px]"><td className="font-medium">{m.label}</td><td className="text-center">{m.weeks}</td><td className="text-center font-bold text-teal-700">{m.total}</td><td className="text-center">{m.newV}</td><td className="text-center">{ret(m.total, m.newV)}</td><td className="text-center">{m.male}</td><td className="text-center">{m.female}</td><td className="text-center">{(m.total / m.weeks).toFixed(1)}</td></tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+            <div className="card bg-base-100 border border-base-300 shadow-sm">
+              <div className="card-body p-3 space-y-2">
+                <p className="text-xs font-bold text-teal-700">🗓️ Week by Week</p>
+                {list.length === 0 ? <p className="text-xs text-base-content/40 text-center py-3">No visitor weeks in this period — add them on the Out tab</p> : (
+                  <div className="overflow-x-auto">
+                    <table className="table table-xs w-full">
+                      <thead><tr className="text-[10px]"><th>Week Of</th><th className="text-center">Total</th><th className="text-center">New</th><th className="text-center">Returning</th><th className="text-center">Male</th><th className="text-center">Female</th><th>By</th><th>Notes</th></tr></thead>
+                      <tbody>
+                        {list.map(v => (
+                          <tr key={v.id} className="text-[11px]"><td>{v.week_date}</td><td className="text-center font-bold text-teal-700">{v.total}</td><td className="text-center">{v.new_visitors}</td><td className="text-center">{ret(v.total, v.new_visitors)}</td><td className="text-center">{v.male}</td><td className="text-center">{v.female}</td><td>{v.recorded_by}</td><td>{v.notes}</td></tr>
+                        ))}
+                      </tbody>
+                      <tfoot><tr className="text-[11px] font-bold bg-base-200"><td>TOTALS</td><td className="text-center">{t.total}</td><td className="text-center">{t.newV}</td><td className="text-center">{ret(t.total, t.newV)}</td><td className="text-center">{t.male}</td><td className="text-center">{t.female}</td><td colSpan={2}></td></tr></tfoot>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* Custom Report Builder */}
       {reportType === 'custom' && (() => {
         // Gather all months from all data (inwards + outwards + wastage + archived)
@@ -2384,6 +2565,8 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
         const cInwards = allData.filter(i => inMonth(i.date_in));
         const cOutwards = allOut.filter(o => inMonth(getEffDate(o)));
         const cWastage = allWaste.filter(w => inMonth(w.date_wasted));
+        const cVisitors = visitors.filter(v => inMonth(v.week_date)).sort((a, b) => (parseDateStr(a.week_date)?.getTime() || 0) - (parseDateStr(b.week_date)?.getTime() || 0));
+        const cVisT = sumVisitors(cVisitors);
         const cTotalIn = cInwards.reduce((s, i) => s + (i.qty_in || 0), 0);
         const cTotalOut = cOutwards.reduce((s, o) => s + o.qty_taken, 0);
         const cTotalWaste = cWastage.reduce((s, w) => s + w.qty_wasted, 0);
@@ -2485,6 +2668,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
           { key: 'donorBreakdown', label: '🏪 Donor Breakdown', icon: '🏪' },
           { key: 'categoryBreakdown', label: '📦 Category Breakdown', icon: '📦' },
           { key: 'volunteerActivity', label: '👥 Volunteer Activity', icon: '👥' },
+          { key: 'visitorsSummary', label: '🚶 Weekly Visitors', icon: '🚶' },
           { key: 'pieCharts', label: '🥧 Pie Charts', icon: '🥧' },
         ];
 
@@ -2708,6 +2892,27 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                               </tr>
                             ))}
                           </tbody>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Weekly Visitors */}
+                {customSections.visitorsSummary && cVisitors.length > 0 && (
+                  <div className="card bg-base-100 border border-base-300 shadow-sm">
+                    <div className="card-body p-3 space-y-2">
+                      <h2 className="text-xs font-bold text-teal-700">🚶 Weekly Visitors</h2>
+                      <p style={{ fontSize: '12px' }}><b>{cVisT.total}</b> visits over {cVisT.weeks} weeks · <b>{cVisT.newV}</b> new · <b>{Math.max(0, cVisT.total - cVisT.newV)}</b> returning · <b>{cVisT.male}</b> male · <b>{cVisT.female}</b> female · avg <b>{(cVisT.total / cVisT.weeks).toFixed(1)}</b> / week</p>
+                      <div className="overflow-x-auto">
+                        <table className="table table-xs w-full">
+                          <thead><tr className="text-[10px]"><th>Week Of</th><th className="text-center">Total</th><th className="text-center">New</th><th className="text-center">Returning</th><th className="text-center">Male</th><th className="text-center">Female</th></tr></thead>
+                          <tbody>
+                            {cVisitors.map(v => (
+                              <tr key={v.id} className="text-[10px]"><td>{v.week_date}</td><td className="text-center font-bold">{v.total}</td><td className="text-center">{v.new_visitors}</td><td className="text-center">{Math.max(0, v.total - v.new_visitors)}</td><td className="text-center">{v.male}</td><td className="text-center">{v.female}</td></tr>
+                            ))}
+                          </tbody>
+                          <tfoot><tr className="text-[10px] font-bold"><td>TOTALS</td><td className="text-center">{cVisT.total}</td><td className="text-center">{cVisT.newV}</td><td className="text-center">{Math.max(0, cVisT.total - cVisT.newV)}</td><td className="text-center">{cVisT.male}</td><td className="text-center">{cVisT.female}</td></tr></tfoot>
                         </table>
                       </div>
                     </div>
