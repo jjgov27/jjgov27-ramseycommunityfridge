@@ -68,6 +68,11 @@ export interface Donor {
   name: string;
 }
 
+export interface Collector {
+  id: number;
+  name: string;
+}
+
 export interface CustomCategory {
   id: number;
   name: string;

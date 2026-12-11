@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { InwardItem, OutwardEntry, StorageLocation, CATEGORY_COLOURS, Volunteer } from '../types';
+import { InwardItem, OutwardEntry, StorageLocation, CATEGORY_COLOURS, Volunteer, Collector } from '../types';
 import { Minus, Trash2, ChevronUp, Snowflake, ThermometerSun, CheckCheck, Pencil, Check, X } from 'lucide-react';
 
 const todayISO = () => new Date().toISOString().split('T')[0];
@@ -15,9 +15,10 @@ interface OutwardsTabProps {
   onEdit: (id: number, fields: { qty_taken?: number; taken_by?: string; recorded_by?: string }) => void;
   activeVolunteer: string;
   volunteers: Volunteer[];
+  collectors?: Collector[];
 }
 
-export const OutwardsTab: React.FC<OutwardsTabProps> = ({ inwards, outwards, storage, onStorageChange, onTake, onTakeAll, onDelete, onEdit, activeVolunteer, volunteers }) => {
+export const OutwardsTab: React.FC<OutwardsTabProps> = ({ inwards, outwards, storage, onStorageChange, onTake, onTakeAll, onDelete, onEdit, activeVolunteer, volunteers, collectors = [] }) => {
   const [showForm, setShowForm] = useState(false);
   const [showTakeAll, setShowTakeAll] = useState(false);
   const [editingOutId, setEditingOutId] = useState<number | null>(null);
@@ -111,6 +112,7 @@ export const OutwardsTab: React.FC<OutwardsTabProps> = ({ inwards, outwards, sto
 
   return (
     <div className="space-y-3">
+      <datalist id="cf-collectors-list">{collectors.map(c => <option key={c.id} value={c.name} />)}</datalist>
       {/* Storage toggle */}
       <div className="flex rounded-xl overflow-hidden border-2 border-base-300">
         <button
@@ -214,7 +216,7 @@ export const OutwardsTab: React.FC<OutwardsTabProps> = ({ inwards, outwards, sto
 
             <div className="form-control">
               <label className="label py-0.5"><span className="label-text text-xs font-medium">📤 To (Collected By)</span></label>
-              <input className="input input-bordered input-sm w-full bg-white" placeholder="e.g. Community Member, Family, Foodbank..." value={takeAllBy} onChange={e => setTakeAllBy(e.target.value)} />
+              <input list="cf-collectors-list" className="input input-bordered input-sm w-full bg-white" placeholder="Pick from list or type a name..." value={takeAllBy} onChange={e => setTakeAllBy(e.target.value)} />
             </div>
 
             <div className="form-control">
@@ -332,7 +334,7 @@ export const OutwardsTab: React.FC<OutwardsTabProps> = ({ inwards, outwards, sto
 
                 <div className="form-control">
                   <label className="label py-0.5"><span className="label-text text-xs font-medium">📤 To (Collected By)</span></label>
-                  <input className="input input-bordered input-sm w-full bg-white" placeholder="e.g. Community Member, Family, John, Foodbank..." value={takenBy} onChange={e => setTakenBy(e.target.value)} />
+                  <input list="cf-collectors-list" className="input input-bordered input-sm w-full bg-white" placeholder="Pick from list or type a name..." value={takenBy} onChange={e => setTakenBy(e.target.value)} />
                 </div>
 
                 <div className="form-control">
@@ -410,7 +412,7 @@ export const OutwardsTab: React.FC<OutwardsTabProps> = ({ inwards, outwards, sto
                         </div>
                         <div>
                           <label className="text-[10px] text-base-content/50 font-medium">Collected By</label>
-                          <input className="input input-bordered input-xs w-full" value={editOutTakenBy} onChange={e => setEditOutTakenBy(e.target.value)} />
+                          <input list="cf-collectors-list" className="input input-bordered input-xs w-full" value={editOutTakenBy} onChange={e => setEditOutTakenBy(e.target.value)} />
                         </div>
                         <div>
                           <label className="text-[10px] text-base-content/50 font-medium">Recorded By</label>

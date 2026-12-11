@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { createRoot } from 'react-dom/client';
 import { LayoutDashboard, ArrowDownToLine, ArrowUpFromLine, Trash2, ListPlus, FileBarChart, Archive, Shield, RefreshCw, User, Package } from 'lucide-react';
-import { TabName, StorageLocation, InwardItem, OutwardEntry, WastageEntry, CustomItem, ArchivedRecord, Volunteer, Donor, CustomCategory, Delivery, VisitorWeek, normaliseDonorRecords, normaliseDonorList } from './types';
+import { TabName, StorageLocation, InwardItem, OutwardEntry, WastageEntry, CustomItem, ArchivedRecord, Volunteer, Donor, CustomCategory, Delivery, VisitorWeek, Collector, normaliseDonorRecords, normaliseDonorList } from './types';
 import {
   initDB, addInward, loadInwards, addOutward, loadOutwards, addWastage, loadWastage,
   deleteOutward, deleteWastage, deleteInward, loadCustomItems, addCustomItem, deleteCustomItem,
@@ -12,7 +12,8 @@ import {
   updateInward, updateOutward, bulkAddInwards, updateCustomItemCategory,
   loadCustomCategories, addCustomCategory, deleteCustomCategory, importCustomCategories,
   loadDeliveries, addDelivery, deleteDelivery,
-  loadVisitors, addVisitorWeek, updateVisitorWeek, deleteVisitorWeek
+  loadVisitors, addVisitorWeek, updateVisitorWeek, deleteVisitorWeek,
+  loadCollectors, addCollector, deleteCollector, importCollectors
 } from './utils/db';
 import { Dashboard } from './components/Dashboard';
 import { InwardsTab } from './components/InwardsTab';
@@ -71,6 +72,7 @@ const App: React.FC = () => {
   const [customCategories, setCustomCategories] = useState<CustomCategory[]>([]);
   const [deliveries, setDeliveries] = useState<Delivery[]>([]);
   const [visitors, setVisitors] = useState<VisitorWeek[]>([]);
+  const [collectors, setCollectors] = useState<Collector[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [archiveMsg, setArchiveMsg] = useState<string | null>(null);
@@ -97,6 +99,7 @@ const App: React.FC = () => {
     const cats = await loadCustomCategories(); setCustomCategories(cats);
     const dels = await loadDeliveries(); setDeliveries(dels);
     try { setVisitors(await loadVisitors()); } catch (e) { console.warn('Visitors load failed', e); }
+    try { setCollectors(await loadCollectors()); } catch (e) { console.warn('Collectors load failed', e); }
   }, []);
 
   // Targeted refresh functions — only reload the table(s) affected by an action
@@ -109,6 +112,7 @@ const App: React.FC = () => {
   const refreshArchive = useCallback(async () => { setArchive(await loadArchive()); }, []);
   const refreshDeliveries = useCallback(async () => { setDeliveries(await loadDeliveries()); }, []);
   const refreshVisitors = useCallback(async () => { setVisitors(await loadVisitors()); }, []);
+  const refreshCollectors = useCallback(async () => { setCollectors(await loadCollectors()); }, []);
   const refreshCategories = useCallback(async () => { setCustomCategories(await loadCustomCategories()); }, []);
 
   useEffect(() => {
@@ -116,7 +120,8 @@ const App: React.FC = () => {
       setInwards(inv); setOutwards(out); setWastage(wst); setCustomItems(ci);
       setArchive(arch); setVolunteers(vols); setDonors(dnrs); setCustomCategories(cats); setDeliveries(dels);
       setLoading(false);
-      loadVisitors().then(setVisitors).catch(e => console.warn('Visitors load failed', e));
+      loadVisitors().then(setVisitors).catch(e => console.warn('Visitors load failed', e))
+        .then(() => loadCollectors()).then(c => { if (c) setCollectors(c); }).catch(e => console.warn('Collectors load failed', e));
     });
   }, []);
 
@@ -473,6 +478,7 @@ const App: React.FC = () => {
             storage={storage} onStorageChange={setStorage}
             onTake={handleTake} onTakeAll={async (s, by, rec, d) => { const c = await quickTakeAllAvailable(s, by, rec, d); await refreshInwards(); await refreshOutwards(); return c; }} onDelete={handleDeleteOutward}
             onEdit={handleEditOutward} activeVolunteer={activeVolunteer} volunteers={volunteers}
+            collectors={collectors}
           />
         )}
         {tab === 'wastage' && (
@@ -530,6 +536,10 @@ const App: React.FC = () => {
               await deleteCustomCategory(id);
               await refreshCategories();
             }}
+            collectors={collectors}
+            onAddCollector={async (name: string) => { await addCollector(name); await refreshCollectors(); }}
+            onDeleteCollector={async (id: number) => { await deleteCollector(id); await refreshCollectors(); }}
+            onImportCollectors={async (csv: string) => { const c = await importCollectors(csv); await refreshCollectors(); return c; }}
             onImportCategories={async (csv: string) => {
               const count = await importCustomCategories(csv);
               await refreshCategories();
@@ -545,6 +555,7 @@ const App: React.FC = () => {
             donors={rptDonors} customCategories={customCategories}
             deliveries={rptDeliveries}
             visitors={visitors}
+            collectors={collectors}
           />
         )}
         {tab === 'history' && (

@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { FileBarChart, Download, Calendar, Filter, TrendingUp, AlertTriangle, PackagePlus, Users, ListPlus, Database, Layers, Search, Package } from 'lucide-react';
-import { WastageEntry, InwardItem, OutwardEntry, StorageLocation, CATEGORY_COLOURS, CustomItem, ArchivedRecord, Donor, CustomCategory, Delivery, VisitorWeek, getAllCategories, getCategoryHexColour } from '../types';
+import { WastageEntry, InwardItem, OutwardEntry, StorageLocation, CATEGORY_COLOURS, CustomItem, ArchivedRecord, Donor, CustomCategory, Delivery, VisitorWeek, Collector, getAllCategories, getCategoryHexColour } from '../types';
 
 interface Props {
   inwards: InwardItem[];
@@ -14,6 +14,7 @@ interface Props {
   customCategories: CustomCategory[];
   deliveries: Delivery[];
   visitors?: VisitorWeek[];
+  collectors?: Collector[];
 }
 
 const parseDateStr = (d: string): Date | null => {
@@ -35,14 +36,15 @@ const toISODate = (d: Date) => d.toISOString().split('T')[0];
 const kgToLbs = (kg: number) => (kg * 2.20462).toFixed(1);
 const isMeat = (category: string) => category === 'Meat';
 
-export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storage, onStorageChange, archive, customItems, donors, customCategories, deliveries, visitors = [] }) => {
+export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storage, onStorageChange, archive, customItems, donors, customCategories, deliveries, visitors = [], collectors = [] }) => {
   const today = new Date();
   const thirtyDaysAgo = new Date(today);
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
 
   const [startDate, setStartDate] = useState(toISODate(thirtyDaysAgo));
   const [endDate, setEndDate] = useState(toISODate(today));
-  const [reportType, setReportType] = useState<'inwards' | 'wastage' | 'outwards' | 'all' | 'monthly' | 'custom' | 'stockcheck' | 'donor' | 'deliveries' | 'visitors'>('inwards');
+  const [reportType, setReportType] = useState<'inwards' | 'wastage' | 'outwards' | 'all' | 'monthly' | 'custom' | 'stockcheck' | 'donor' | 'deliveries' | 'visitors' | 'collectors'>('inwards');
+  const [selectedCollector, setSelectedCollector] = useState('');
   const [selectedDonor, setSelectedDonor] = useState('');
   const [itemSearch, setItemSearch] = useState('');
   const [selectedMonth, setSelectedMonth] = useState(() => {
@@ -53,7 +55,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
   const [customMonths, setCustomMonths] = useState<string[]>([]);
   const [customSections, setCustomSections] = useState<Record<string, boolean>>({
     inwardsSummary: true, outwardsSummary: true, wastageSummary: true,
-    donorBreakdown: true, categoryBreakdown: true, volunteerActivity: true, visitorsSummary: true, pieCharts: true,
+    donorBreakdown: true, categoryBreakdown: true, volunteerActivity: true, visitorsSummary: true, collectorsSummary: true, pieCharts: true,
   });
 
   // Category filter state
@@ -64,7 +66,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
   // Group-by-item toggle state
   const [groupByItem, setGroupByItem] = useState(false);
 
-  const isFullReport = reportType === 'all' || reportType === 'custom' || reportType === 'donor';
+  const isFullReport = reportType === 'all' || reportType === 'custom' || reportType === 'donor' || reportType === 'collectors';
 
   // ===== Weekly visitors (date-range filtered) =====
   const sumVisitors = (list: VisitorWeek[]) => ({
@@ -369,7 +371,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
         });
         csv += `\nTOTALS,,${groupedOutwardsData.reduce((s, g) => s + g.qty, 0)},,\n\n`;
       } else {
-        csv += 'Date,Time,Item,Quantity,Donor/Source,Volunteer,Source Type,Days In Stock\n';
+        csv += 'Date,Time,Item,Quantity,Donor/Source,Collected By,Volunteer,Source Type,Days In Stock\n';
         finalOutwards.forEach(o => {
           const inItem = inwardLookup[o.inward_id];
           let daysInStock = '';
@@ -378,9 +380,9 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
             const dOut = parseDateStr(o.date_taken);
             if (dIn && dOut) daysInStock = String(Math.round((dOut.getTime() - dIn.getTime()) / 86400000));
           }
-          csv += `"${o.date_taken}","${o.time_taken}","${o.item}",${o.qty_taken},"${o.donor || ''}","${o.recorded_by || ''}","${o.source || 'manual'}","${daysInStock}"\n`;
+          csv += `"${o.date_taken}","${o.time_taken}","${o.item}",${o.qty_taken},"${o.donor || ''}","${(o.taken_by || '').replace(/"/g, '""')}","${o.recorded_by || ''}","${o.source || 'manual'}","${daysInStock}"\n`;
         });
-        csv += `\nTOTALS,,,${totalTaken},,,,\n`;
+        csv += `\nTOTALS,,,${totalTaken},,,,,\n`;
         csv += `Total Taken,,,${totalTaken}\n\n`;
       }
     }
@@ -492,6 +494,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                 <option value="donor">🏢 Donor Report</option>
                 <option value="deliveries">📦 Deliveries</option>
                 <option value="visitors">👥 Visitors</option>
+                <option value="collectors">🤝 Collections by Collector</option>
                 <option value="monthly">🥧 Monthly Pie Charts</option>
                 <option value="custom">📋 Custom Report Builder</option>
                 <option value="stockcheck">📋 Stock Check</option>
@@ -521,10 +524,27 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
               </div>
               );
             })()}
+            {reportType === 'collectors' && (() => {
+              const names: string[] = collectors.map(c => c.name);
+              [...outwards, ...archivedOutwards].forEach(o => {
+                const n = (o.taken_by || '').trim();
+                if (n && !names.some(x => x.toLowerCase() === n.toLowerCase())) names.push(n);
+              });
+              names.sort((a, b) => a.localeCompare(b));
+              return (
+                <div className="flex-1 min-w-[160px]">
+                  <label className="text-xs font-medium text-violet-700 flex items-center gap-1 mb-1"><Users size={10} /> Collected By</label>
+                  <select className={`select select-bordered select-xs w-full ${selectedCollector ? 'border-amber-500 bg-amber-50' : ''}`} value={selectedCollector} onChange={e => setSelectedCollector(e.target.value)}>
+                    <option value="">All collectors</option>
+                    {names.map(n => <option key={n} value={n}>{n}</option>)}
+                  </select>
+                </div>
+              );
+            })()}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'donor' && reportType !== 'deliveries' && reportType !== 'visitors' && (
+            {reportType !== 'monthly' && reportType !== 'custom' && reportType !== 'stockcheck' && reportType !== 'donor' && reportType !== 'deliveries' && reportType !== 'visitors' && reportType !== 'collectors' && (
               <button className="btn btn-xs btn-primary gap-1" onClick={downloadCSV}>
                 <Download size={12} /> Download CSV
               </button>
@@ -849,7 +869,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                     <thead>
                       <tr className="text-[10px]">
                         <th>Date</th><th>Time</th><th>Item</th><th>Qty</th>
-                        <th>Donor</th><th>Volunteer</th><th>Source</th><th>Days In</th>
+                        <th>Donor</th><th>Collected By</th><th>Volunteer</th><th>Source</th><th>Days In</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -868,6 +888,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                             <td className="font-medium">{o.item}</td>
                             <td>{o.qty_taken}</td>
                             <td>{o.donor || '-'}</td>
+                            <td>{o.taken_by || '-'}</td>
                             <td>{o.recorded_by || '-'}</td>
                             <td>
                               {(o.source || 'manual') === 'manual' && <span className="badge badge-xs bg-green-100 text-green-700 border-green-200">✋ Manual</span>}
@@ -883,6 +904,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                       <tr className="text-[10px] font-bold bg-base-200">
                         <td colSpan={3}>TOTALS</td>
                         <td>{totalTaken}</td>
+                        <td></td>
                         <td></td>
                         <td></td>
                         <td></td>
@@ -2535,6 +2557,169 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
         );
       })()}
 
+      {/* ===== COLLECTIONS BY COLLECTOR ===== */}
+      {reportType === 'collectors' && (() => {
+        const escH = (x: any) => String(x ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+        const csvQ = (x: any) => `"${String(x ?? '').replace(/"/g, '""')}"`;
+        const fmtR = `${startDate ? startDate.split('-').reverse().join('/') : '…'} to ${endDate ? endDate.split('-').reverse().join('/') : '…'}`;
+        const valOf = (o: OutwardEntry) => ((inwardLookup[o.inward_id]?.unit_value || 0) * (o.qty_taken || 0));
+        const named = finalOutwards.filter(o => (o.taken_by || '').trim());
+        const unnamed = finalOutwards.filter(o => !(o.taken_by || '').trim());
+        const rows = (selectedCollector
+          ? named.filter(o => o.taken_by.trim().toLowerCase() === selectedCollector.toLowerCase())
+          : named
+        ).slice().sort((a, b) => (parseDateStr(a.date_taken)?.getTime() || 0) - (parseDateStr(b.date_taken)?.getTime() || 0));
+        const totQty = rows.reduce((s, o) => s + (o.qty_taken || 0), 0);
+        const totVal = rows.reduce((s, o) => s + valOf(o), 0);
+        // By collector
+        const byC: Record<string, { name: string; qty: number; value: number; entries: number; days: Set<string>; items: Set<string> }> = {};
+        rows.forEach(o => {
+          const n = o.taken_by.trim(); const k = n.toLowerCase();
+          if (!byC[k]) byC[k] = { name: n, qty: 0, value: 0, entries: 0, days: new Set(), items: new Set() };
+          byC[k].qty += o.qty_taken || 0; byC[k].value += valOf(o); byC[k].entries++; byC[k].days.add(o.date_taken); byC[k].items.add(o.item);
+        });
+        const collArr = Object.values(byC).sort((a, b) => b.qty - a.qty);
+        const totDays = collArr.reduce((s, c) => s + c.days.size, 0);
+        // By item
+        const byI: Record<string, { item: string; category: string; qty: number; value: number }> = {};
+        rows.forEach(o => {
+          if (!byI[o.item]) byI[o.item] = { item: o.item, category: o.category, qty: 0, value: 0 };
+          byI[o.item].qty += o.qty_taken || 0; byI[o.item].value += valOf(o);
+        });
+        const itemArr = Object.values(byI).sort((a, b) => b.qty - a.qty);
+        const unQty = unnamed.reduce((s, o) => s + (o.qty_taken || 0), 0);
+        const title = selectedCollector ? `Collections — ${selectedCollector}` : 'Collections by Collector';
+
+        const downloadCollCSV = () => {
+          let csv = `${csvQ(title)},${csvQ(fmtR)}\n`;
+          if (itemSearch.trim()) csv += `Search,${csvQ(itemSearch.trim())}\n`;
+          if (selectedCats.size > 0) csv += `Categories ${catFilterMode === 'include' ? 'included' : 'excluded'},${csvQ([...selectedCats].join(', '))}\n`;
+          csv += `\nBY COLLECTOR\nCollector,Collection Days,Entries,Total Qty,Different Items,Value (£)\n`;
+          collArr.forEach(c => { csv += `${csvQ(c.name)},${c.days.size},${c.entries},${c.qty},${c.items.size},${c.value.toFixed(2)}\n`; });
+          csv += `TOTALS,${totDays},${rows.length},${totQty},,${totVal.toFixed(2)}\n`;
+          csv += `\nBY ITEM\nItem,Category,Total Qty,Value (£)\n`;
+          itemArr.forEach(i => { csv += `${csvQ(i.item)},${csvQ(i.category)},${i.qty},${i.value.toFixed(2)}\n`; });
+          csv += `TOTALS,,${totQty},${totVal.toFixed(2)}\n`;
+          csv += `\nDETAIL\nDate,Time,Collected By,Item,Category,Qty,Value (£),Donor,Volunteer\n`;
+          rows.forEach(o => { csv += `${csvQ(o.date_taken)},${csvQ(o.time_taken)},${csvQ(o.taken_by)},${csvQ(o.item)},${csvQ(o.category)},${o.qty_taken},${valOf(o).toFixed(2)},${csvQ(o.donor)},${csvQ(o.recorded_by)}\n`; });
+          csv += `TOTALS,,,,,${totQty},${totVal.toFixed(2)},,\n`;
+          const blob = new Blob([csv], { type: 'text/csv' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = `collections-report-${startDate}-to-${endDate}.csv`; a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        const downloadCollHTML = () => {
+          const th = 'style="border:1px solid #cbd5e1;padding:5px 8px;background:#e0f2fe;text-align:left;font-size:11px;"';
+          const td = 'style="border:1px solid #e2e8f0;padding:4px 8px;font-size:11px;"';
+          const tdr = 'style="border:1px solid #e2e8f0;padding:4px 8px;font-size:11px;text-align:right;"';
+          const tf = 'style="border:1px solid #cbd5e1;padding:5px 8px;font-size:11px;font-weight:bold;background:#f1f5f9;"';
+          const tfr = 'style="border:1px solid #cbd5e1;padding:5px 8px;font-size:11px;font-weight:bold;background:#f1f5f9;text-align:right;"';
+          const card = (n: any, l: string) => `<div style="display:inline-block;min-width:110px;text-align:center;padding:8px 12px;margin:4px;border:1px solid #7dd3fc;border-radius:8px;background:#f0f9ff;"><div style="font-size:20px;font-weight:bold;color:#0369a1;">${n}</div><div style="font-size:10px;color:#0284c7;">${l}</div></div>`;
+          const cRows = collArr.map(c => `<tr><td ${td}><b>${escH(c.name)}</b></td><td ${tdr}>${c.days.size}</td><td ${tdr}>${c.entries}</td><td ${tdr}><b>${c.qty}</b></td><td ${tdr}>${c.items.size}</td><td ${tdr}>£${c.value.toFixed(2)}</td></tr>`).join('');
+          const iRows = itemArr.map(i => `<tr><td ${td}>${escH(i.item)}</td><td ${td}>${escH(i.category)}</td><td ${tdr}><b>${i.qty}</b></td><td ${tdr}>£${i.value.toFixed(2)}</td></tr>`).join('');
+          const dRows = rows.map(o => `<tr><td ${td}>${escH(o.date_taken)}</td><td ${td}>${escH(o.taken_by)}</td><td ${td}>${escH(o.item)}</td><td ${td}>${escH(o.category)}</td><td ${tdr}>${o.qty_taken}</td><td ${tdr}>£${valOf(o).toFixed(2)}</td><td ${td}>${escH(o.donor)}</td><td ${td}>${escH(o.recorded_by)}</td></tr>`).join('');
+          const filt = [itemSearch.trim() ? `Search: ${escH(itemSearch.trim())}` : '', selectedCats.size > 0 ? `Categories ${catFilterMode === 'include' ? 'included' : 'excluded'}: ${escH([...selectedCats].join(', '))}` : ''].filter(Boolean).join(' · ');
+          const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escH(title)}</title>
+            <style>@page{size:A4 portrait;margin:12mm}body{font-family:Arial,sans-serif;color:#1e293b;margin:0;padding:16px}table{width:100%;border-collapse:collapse;margin:6px 0 14px}h1{font-size:18px;color:#0369a1;margin:0 0 4px}h2{font-size:13px;color:#0369a1;margin:14px 0 4px}tr{page-break-inside:avoid}</style></head><body>
+            <h1>🤝 Ramsey Community Fridge — ${escH(title)}</h1>
+            <p style="font-size:11px;color:#64748b;margin:0 0 8px;">Period: ${escH(fmtR)}${filt ? ' · ' + filt : ''} · Generated ${new Date().toLocaleDateString('en-GB')}</p>
+            <div>${card(collArr.length, 'Collectors')}${card(totDays, 'Collection days')}${card(totQty, 'Items collected')}${card('£' + totVal.toFixed(2), 'Value')}</div>
+            ${selectedCollector ? '' : `<h2>By Collector</h2><table><thead><tr><th ${th}>Collector</th><th ${th}>Collection Days</th><th ${th}>Entries</th><th ${th}>Total Qty</th><th ${th}>Different Items</th><th ${th}>Value</th></tr></thead><tbody>${cRows || `<tr><td ${td} colspan="6">No collections in this period</td></tr>`}</tbody><tfoot><tr><td ${tf}>TOTALS</td><td ${tfr}>${totDays}</td><td ${tfr}>${rows.length}</td><td ${tfr}>${totQty}</td><td ${tf}></td><td ${tfr}>£${totVal.toFixed(2)}</td></tr></tfoot></table>`}
+            <h2>Totals by Item</h2><table><thead><tr><th ${th}>Item</th><th ${th}>Category</th><th ${th}>Total Qty</th><th ${th}>Value</th></tr></thead><tbody>${iRows || `<tr><td ${td} colspan="4">None</td></tr>`}</tbody><tfoot><tr><td ${tf}>TOTALS</td><td ${tf}></td><td ${tfr}>${totQty}</td><td ${tfr}>£${totVal.toFixed(2)}</td></tr></tfoot></table>
+            <h2>Detail</h2><table><thead><tr><th ${th}>Date</th><th ${th}>Collected By</th><th ${th}>Item</th><th ${th}>Category</th><th ${th}>Qty</th><th ${th}>Value</th><th ${th}>Donor</th><th ${th}>Volunteer</th></tr></thead><tbody>${dRows || `<tr><td ${td} colspan="8">None</td></tr>`}</tbody><tfoot><tr><td ${tf} colspan="4">TOTALS</td><td ${tfr}>${totQty}</td><td ${tfr}>£${totVal.toFixed(2)}</td><td ${tf}></td><td ${tf}></td></tr></tfoot></table>
+          </body></html>`;
+          const blob = new Blob([html], { type: 'text/html' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a'); a.href = url; a.download = `Collections-Report-${startDate}-to-${endDate}.html`; a.click();
+          URL.revokeObjectURL(url);
+        };
+
+        return (
+          <div className="space-y-3">
+            <div className="flex gap-2">
+              <button className="btn btn-xs btn-primary gap-1" onClick={downloadCollHTML}>🖨️ Print</button>
+              <button className="btn btn-xs btn-secondary gap-1" onClick={downloadCollCSV}><Download size={12} /> CSV</button>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {[[collArr.length, 'Collectors'], [totDays, 'Collection days'], [totQty, 'Items collected'], ['£' + totVal.toFixed(2), 'Value']].map(([n, l]) => (
+                <div key={String(l)} className="card bg-sky-50 border border-sky-200">
+                  <div className="card-body p-2 text-center">
+                    <p className="text-xl font-bold text-sky-700">{n}</p>
+                    <p className="text-[10px] text-base-content/60">{l}</p>
+                  </div>
+                </div>
+              ))}
+            </div>
+            {unnamed.length > 0 && !selectedCollector && (
+              <p className="text-[11px] text-base-content/50 italic">ℹ️ {unnamed.length} other outward entries ({unQty} items) in this period had no collector recorded, so they're not included here.</p>
+            )}
+            {!selectedCollector && (
+              <div className="card bg-base-100 border border-base-300 shadow-sm">
+                <div className="card-body p-3 space-y-2">
+                  <p className="text-xs font-bold text-sky-700">🤝 By Collector</p>
+                  {collArr.length === 0 ? <p className="text-xs text-base-content/40 text-center py-3">No collections recorded in this period — fill in "To (Collected By)" on the Out tab</p> : (
+                    <div className="overflow-x-auto">
+                      <table className="table table-xs w-full">
+                        <thead><tr className="text-[10px]"><th>Collector</th><th className="text-right">Collection Days</th><th className="text-right">Entries</th><th className="text-right">Total Qty</th><th className="text-right">Different Items</th><th className="text-right">Value</th></tr></thead>
+                        <tbody>
+                          {collArr.map(c => (
+                            <tr key={c.name} className="text-[11px] cursor-pointer hover:bg-sky-50" onClick={() => setSelectedCollector(c.name)}>
+                              <td className="font-medium text-sky-700 underline">{c.name}</td><td className="text-right">{c.days.size}</td><td className="text-right">{c.entries}</td><td className="text-right font-bold">{c.qty}</td><td className="text-right">{c.items.size}</td><td className="text-right">£{c.value.toFixed(2)}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                        <tfoot><tr className="text-[11px] font-bold bg-base-200"><td>TOTALS</td><td className="text-right">{totDays}</td><td className="text-right">{rows.length}</td><td className="text-right">{totQty}</td><td></td><td className="text-right">£{totVal.toFixed(2)}</td></tr></tfoot>
+                      </table>
+                      <p className="text-[10px] text-base-content/40 mt-1">Tap a collector's name to see just their collections.</p>
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+            {selectedCollector && (
+              <button className="btn btn-xs btn-ghost text-sky-700" onClick={() => setSelectedCollector('')}>← Back to all collectors</button>
+            )}
+            {itemArr.length > 0 && (
+              <div className="card bg-base-100 border border-base-300 shadow-sm">
+                <div className="card-body p-3 space-y-2">
+                  <p className="text-xs font-bold text-sky-700">📦 Totals by Item{selectedCollector ? ` — ${selectedCollector}` : ''}</p>
+                  <div className="overflow-x-auto">
+                    <table className="table table-xs w-full">
+                      <thead><tr className="text-[10px]"><th>Item</th><th>Category</th><th className="text-right">Total Qty</th><th className="text-right">Value</th></tr></thead>
+                      <tbody>
+                        {itemArr.map(i => (
+                          <tr key={i.item} className="text-[11px]"><td className="font-medium">{i.item}</td><td>{i.category}</td><td className="text-right font-bold">{i.qty}</td><td className="text-right">£{i.value.toFixed(2)}</td></tr>
+                        ))}
+                      </tbody>
+                      <tfoot><tr className="text-[11px] font-bold bg-base-200"><td>TOTALS</td><td></td><td className="text-right">{totQty}</td><td className="text-right">£{totVal.toFixed(2)}</td></tr></tfoot>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+            {rows.length > 0 && (
+              <div className="card bg-base-100 border border-base-300 shadow-sm">
+                <div className="card-body p-3 space-y-2">
+                  <p className="text-xs font-bold text-sky-700">🗒️ Detail</p>
+                  <div className="overflow-x-auto">
+                    <table className="table table-xs w-full">
+                      <thead><tr className="text-[10px]"><th>Date</th><th>Collected By</th><th>Item</th><th>Category</th><th className="text-right">Qty</th><th className="text-right">Value</th><th>Donor</th><th>Volunteer</th></tr></thead>
+                      <tbody>
+                        {rows.map((o, idx) => (
+                          <tr key={`${o.id}-${idx}`} className="text-[10px]"><td>{o.date_taken}</td><td className="font-medium">{o.taken_by}</td><td>{o.item}</td><td>{o.category}</td><td className="text-right">{o.qty_taken}</td><td className="text-right">£{valOf(o).toFixed(2)}</td><td>{o.donor || '-'}</td><td>{o.recorded_by || '-'}</td></tr>
+                        ))}
+                      </tbody>
+                      <tfoot><tr className="text-[10px] font-bold bg-base-200"><td colSpan={4}>TOTALS</td><td className="text-right">{totQty}</td><td className="text-right">£{totVal.toFixed(2)}</td><td colSpan={2}></td></tr></tfoot>
+                    </table>
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })()}
+
       {/* Custom Report Builder */}
       {reportType === 'custom' && (() => {
         // Gather all months from all data (inwards + outwards + wastage + archived)
@@ -2567,6 +2752,15 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
         const cWastage = allWaste.filter(w => inMonth(w.date_wasted));
         const cVisitors = visitors.filter(v => inMonth(v.week_date)).sort((a, b) => (parseDateStr(a.week_date)?.getTime() || 0) - (parseDateStr(b.week_date)?.getTime() || 0));
         const cVisT = sumVisitors(cVisitors);
+        const cUvMap: Record<string, number> = {}; allData.forEach(i => { cUvMap[i.id] = i.unit_value || 0; });
+        const cCollMap: Record<string, { name: string; qty: number; value: number; days: Set<string> }> = {};
+        cOutwards.forEach(o => {
+          const n = (o.taken_by || '').trim(); if (!n) return; const k = n.toLowerCase();
+          if (!cCollMap[k]) cCollMap[k] = { name: n, qty: 0, value: 0, days: new Set() };
+          const uv = cUvMap[o.inward_id] || 0;
+          cCollMap[k].qty += o.qty_taken || 0; cCollMap[k].value += uv * (o.qty_taken || 0); cCollMap[k].days.add(o.date_taken);
+        });
+        const cColls = Object.values(cCollMap).sort((a, b) => b.qty - a.qty);
         const cTotalIn = cInwards.reduce((s, i) => s + (i.qty_in || 0), 0);
         const cTotalOut = cOutwards.reduce((s, o) => s + o.qty_taken, 0);
         const cTotalWaste = cWastage.reduce((s, w) => s + w.qty_wasted, 0);
@@ -2669,6 +2863,7 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
           { key: 'categoryBreakdown', label: '📦 Category Breakdown', icon: '📦' },
           { key: 'volunteerActivity', label: '👥 Volunteer Activity', icon: '👥' },
           { key: 'visitorsSummary', label: '🚶 Weekly Visitors', icon: '🚶' },
+          { key: 'collectorsSummary', label: '🤝 Collections by Collector', icon: '🤝' },
           { key: 'pieCharts', label: '🥧 Pie Charts', icon: '🥧' },
         ];
 
@@ -2913,6 +3108,26 @@ export const ReportsTab: React.FC<Props> = ({ inwards, wastage, outwards, storag
                             ))}
                           </tbody>
                           <tfoot><tr className="text-[10px] font-bold"><td>TOTALS</td><td className="text-center">{cVisT.total}</td><td className="text-center">{cVisT.newV}</td><td className="text-center">{Math.max(0, cVisT.total - cVisT.newV)}</td><td className="text-center">{cVisT.male}</td><td className="text-center">{cVisT.female}</td></tr></tfoot>
+                        </table>
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* Collections by Collector */}
+                {customSections.collectorsSummary && cColls.length > 0 && (
+                  <div className="card bg-base-100 border border-base-300 shadow-sm">
+                    <div className="card-body p-3 space-y-2">
+                      <h2 className="text-xs font-bold text-sky-700">🤝 Collections by Collector</h2>
+                      <div className="overflow-x-auto">
+                        <table className="table table-xs w-full">
+                          <thead><tr className="text-[10px]"><th>Collector</th><th className="text-right">Collection Days</th><th className="text-right">Total Qty</th><th className="text-right">Value</th></tr></thead>
+                          <tbody>
+                            {cColls.map(c => (
+                              <tr key={c.name} className="text-[10px]"><td className="font-medium">{c.name}</td><td className="text-right">{c.days.size}</td><td className="text-right font-bold">{c.qty}</td><td className="text-right">£{c.value.toFixed(2)}</td></tr>
+                            ))}
+                          </tbody>
+                          <tfoot><tr className="text-[10px] font-bold"><td>TOTALS</td><td className="text-right">{cColls.reduce((s, c) => s + c.days.size, 0)}</td><td className="text-right">{cColls.reduce((s, c) => s + c.qty, 0)}</td><td className="text-right">£{cColls.reduce((s, c) => s + c.value, 0).toFixed(2)}</td></tr></tfoot>
                         </table>
                       </div>
                     </div>

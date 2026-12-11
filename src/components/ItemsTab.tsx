@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react';
-import { CustomItem, Volunteer, Donor, CATEGORIES, REFERENCE_ITEMS, CATEGORY_COLOURS, CustomCategory, getAllCategories } from '../types';
+import { CollectorsSection } from './CollectorsSection';
+import { CustomItem, Volunteer, Donor, Collector, CATEGORIES, REFERENCE_ITEMS, CATEGORY_COLOURS, CustomCategory, getAllCategories } from '../types';
 import { Plus, Trash2, Search, Upload, FileDown, AlertTriangle, Users, User, Store, Lock, Palette } from 'lucide-react';
 
 interface ItemsTabProps {
@@ -19,6 +20,10 @@ interface ItemsTabProps {
   onAddCategory: (name: string, colour: string) => void;
   onDeleteCategory: (id: number) => void;
   onImportCategories: (csv: string) => Promise<number>;
+  collectors?: Collector[];
+  onAddCollector?: (name: string) => Promise<void>;
+  onDeleteCollector?: (id: number) => Promise<void>;
+  onImportCollectors?: (csv: string) => Promise<number>;
 }
 
 const CATEGORY_PALETTE = [
@@ -32,6 +37,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
   volunteers, onAddVolunteer, onDeleteVolunteer, onImportVolunteers,
   donors, onAddDonor, onDeleteDonor, onImportDonors,
   customCategories, onAddCategory, onDeleteCategory, onImportCategories,
+  collectors = [], onAddCollector, onDeleteCollector, onImportCollectors,
 }) => {
   // Items state
   const [name, setName] = useState('');
@@ -78,7 +84,7 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
   const catFileRef = useRef<HTMLInputElement>(null);
 
   // Section toggle
-  const [section, setSection] = useState<'items' | 'volunteers' | 'donors' | 'categories'>('items');
+  const [section, setSection] = useState<'items' | 'volunteers' | 'donors' | 'collectors' | 'categories'>('items');
 
   // Items handlers
   const handleAdd = () => {
@@ -351,6 +357,12 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
           onClick={() => setSection('donors')}
         >
           <Store size={12} /> Donors ({donors.length})
+        </button>
+        <button
+          className={`flex-1 py-2.5 text-xs font-bold transition-all flex items-center justify-center gap-1 ${section === 'collectors' ? 'bg-sky-500 text-white' : 'bg-base-100 text-base-content/60 hover:bg-base-200'}`}
+          onClick={() => setSection('collectors')}
+        >
+          🤝 Collectors ({collectors.length})
         </button>
         <button
           className={`flex-1 py-2.5 text-xs font-bold transition-all flex items-center justify-center gap-1 ${section === 'categories' ? 'bg-purple-500 text-white' : 'bg-base-100 text-base-content/60 hover:bg-base-200'}`}
@@ -691,6 +703,15 @@ export const ItemsTab: React.FC<ItemsTabProps> = ({
       )}
 
       {/* ============ CATEGORIES SECTION ============ */}
+      {section === 'collectors' && (
+        <CollectorsSection
+          collectors={collectors}
+          onAdd={async n => { if (onAddCollector) await onAddCollector(n); }}
+          onDelete={async id => { if (onDeleteCollector) await onDeleteCollector(id); }}
+          onImport={async csv => onImportCollectors ? onImportCollectors(csv) : 0}
+        />
+      )}
+
       {section === 'categories' && (
         <div className="space-y-3">
           {catImportMsg && (

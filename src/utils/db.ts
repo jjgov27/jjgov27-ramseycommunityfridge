@@ -1,5 +1,5 @@
 import { sqlExec, sqlQuery } from './sql-adapter';
-import { InwardItem, OutwardEntry, WastageEntry, CustomItem, StorageLocation, ArchivedRecord, Volunteer, Donor, Delivery, VisitorWeek } from '../types';
+import { InwardItem, OutwardEntry, WastageEntry, CustomItem, StorageLocation, ArchivedRecord, Volunteer, Donor, Delivery, VisitorWeek, Collector } from '../types';
 
 const esc = (s: string) => s.replace(/'/g, "''");
 
@@ -126,6 +126,10 @@ async function _doInit(): Promise<void> {
       item_count INTEGER NOT NULL DEFAULT 0, received_by TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual',
       total_value REAL NOT NULL DEFAULT 0
+    )`);
+
+  await safeSqlExec(`CREATE TABLE IF NOT EXISTS cf_collectors (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE
     )`);
 
   await safeSqlExec(`CREATE TABLE IF NOT EXISTS cf_visitors (
@@ -514,6 +518,45 @@ export async function importDonors(csv: string): Promise<number> {
   return items.length;
 }
 
+// ========== COLLECTORS (people / organisations who collect goods) ==========
+
+export async function loadCollectors(): Promise<Collector[]> {
+  const rows = await sqlQuery(`SELECT * FROM cf_collectors ORDER BY name ASC`);
+  return rows.map((r: Record<string, unknown>) => ({ id: r.id as number, name: r.name as string }));
+}
+
+export async function addCollector(name: string): Promise<void> {
+  const capName = capitalise(name.trim());
+  if (!capName) return;
+  await safeSqlExec(`INSERT OR IGNORE INTO cf_collectors (name) VALUES ('${esc(capName)}')`);
+}
+
+export async function deleteCollector(id: number): Promise<void> {
+  await safeSqlExec(`DELETE FROM cf_collectors WHERE id = ${Number(id)}`);
+}
+
+export async function importCollectors(csv: string): Promise<number> {
+  const lines = csv.split('\n').map(l => l.trim()).filter(Boolean);
+  if (lines.length === 0) return 0;
+  const firstLine = lines[0].toLowerCase();
+  const hasHeader = firstLine.includes('name') || firstLine.includes('collector') || firstLine.includes('organisation');
+  const dataLines = hasHeader ? lines.slice(1) : lines;
+  const items: string[] = [];
+  for (const line of dataLines) {
+    const parts = line.match(/(\".*?\"|[^,]+)/g)?.map(p => p.replace(/^"|"$/g, '').trim()) || [];
+    if (parts.length === 0 || !parts[0]) continue;
+    items.push(capitalise(parts[0]));
+  }
+  if (items.length === 0) return 0;
+  await safeSqlExec(`DELETE FROM cf_collectors`);
+  const BATCH = 20;
+  for (let i = 0; i < items.length; i += BATCH) {
+    const values = items.slice(i, i + BATCH).map(n => `('${esc(n)}')`).join(',\n');
+    await safeSqlExec(`INSERT OR IGNORE INTO cf_collectors (name) VALUES ${values}`);
+  }
+  return items.length;
+}
+
 // ========== CUSTOM CATEGORIES ==========
 
 export async function loadCustomCategories(): Promise<{ id: number; name: string; colour: string }[]> {
@@ -818,6 +861,7 @@ export async function clearEverything(): Promise<void> {
   await safeSqlExec(`DELETE FROM cf_donors`);
   await safeSqlExec(`DELETE FROM cf_deliveries`);
   try { await safeSqlExec(`DELETE FROM cf_visitors`); } catch (_) { /* table may not exist */ }
+  try { await safeSqlExec(`DELETE FROM cf_collectors`); } catch (_) { /* table may not exist */ }
 }
 
 // ========== IMPORT FROM CSV (BATCHED) ==========
