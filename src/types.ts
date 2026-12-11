@@ -105,6 +105,17 @@ export interface Delivery {
   total_value: number;
 }
 
+export interface VisitorWeek {
+  id: number;
+  week_date: string;
+  total: number;
+  new_visitors: number;
+  male: number;
+  female: number;
+  recorded_by: string;
+  notes: string;
+}
+
 export type TabName = 'dashboard' | 'inwards' | 'deliveries' | 'outwards' | 'wastage' | 'items' | 'reports' | 'history' | 'admin';
 
 export const CATEGORIES = [

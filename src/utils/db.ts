@@ -1,5 +1,5 @@
 import { sqlExec, sqlQuery } from './sql-adapter';
-import { InwardItem, OutwardEntry, WastageEntry, CustomItem, StorageLocation, ArchivedRecord, Volunteer, Donor, Delivery } from '../types';
+import { InwardItem, OutwardEntry, WastageEntry, CustomItem, StorageLocation, ArchivedRecord, Volunteer, Donor, Delivery, VisitorWeek } from '../types';
 
 const esc = (s: string) => s.replace(/'/g, "''");
 
@@ -126,6 +126,13 @@ async function _doInit(): Promise<void> {
       item_count INTEGER NOT NULL DEFAULT 0, received_by TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual',
       total_value REAL NOT NULL DEFAULT 0
+    )`);
+
+  await safeSqlExec(`CREATE TABLE IF NOT EXISTS cf_visitors (
+      id INTEGER PRIMARY KEY AUTOINCREMENT, week_date TEXT NOT NULL,
+      total INTEGER NOT NULL DEFAULT 0, new_visitors INTEGER NOT NULL DEFAULT 0,
+      male INTEGER NOT NULL DEFAULT 0, female INTEGER NOT NULL DEFAULT 0,
+      recorded_by TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT ''
     )`);
 }
 
@@ -591,6 +598,37 @@ export async function deleteDelivery(id: number): Promise<void> {
   await safeSqlExec(`DELETE FROM cf_deliveries WHERE id = ${id}`);
 }
 
+// ========== WEEKLY VISITORS ==========
+
+export async function loadVisitors(): Promise<VisitorWeek[]> {
+  const rows = await sqlQuery(`SELECT * FROM cf_visitors ORDER BY id DESC`);
+  return rows.map((r: Record<string, unknown>) => ({
+    id: r.id as number,
+    week_date: (r.week_date as string) || '',
+    total: Number(r.total) || 0,
+    new_visitors: Number(r.new_visitors) || 0,
+    male: Number(r.male) || 0,
+    female: Number(r.female) || 0,
+    recorded_by: (r.recorded_by as string) || '',
+    notes: (r.notes as string) || '',
+  }));
+}
+
+const vInt = (n: number) => Math.max(0, Math.round(Number(n) || 0));
+
+export async function addVisitorWeek(weekDate: string, total: number, newV: number, male: number, female: number, recordedBy: string, notes: string): Promise<void> {
+  await safeSqlExec(`INSERT INTO cf_visitors (week_date, total, new_visitors, male, female, recorded_by, notes)
+    VALUES ('${esc(weekDate)}', ${vInt(total)}, ${vInt(newV)}, ${vInt(male)}, ${vInt(female)}, '${esc(recordedBy || '')}', '${esc(notes || '')}')`);
+}
+
+export async function updateVisitorWeek(id: number, weekDate: string, total: number, newV: number, male: number, female: number, recordedBy: string, notes: string): Promise<void> {
+  await safeSqlExec(`UPDATE cf_visitors SET week_date = '${esc(weekDate)}', total = ${vInt(total)}, new_visitors = ${vInt(newV)}, male = ${vInt(male)}, female = ${vInt(female)}, recorded_by = '${esc(recordedBy || '')}', notes = '${esc(notes || '')}' WHERE id = ${Number(id)}`);
+}
+
+export async function deleteVisitorWeek(id: number): Promise<void> {
+  await safeSqlExec(`DELETE FROM cf_visitors WHERE id = ${Number(id)}`);
+}
+
 // CSV: Date,Time,Donor,Weight(kg),Items,Received By,Notes,Source,Value
 export async function importDeliveries(csv: string): Promise<number> {
   const lines = csv.split('\n').map(l => l.trim()).filter(Boolean);
@@ -779,6 +817,7 @@ export async function clearEverything(): Promise<void> {
   await safeSqlExec(`DELETE FROM cf_volunteers`);
   await safeSqlExec(`DELETE FROM cf_donors`);
   await safeSqlExec(`DELETE FROM cf_deliveries`);
+  try { await safeSqlExec(`DELETE FROM cf_visitors`); } catch (_) { /* table may not exist */ }
 }
 
 // ========== IMPORT FROM CSV (BATCHED) ==========
